@@ -225,12 +225,12 @@ pub(crate) struct CoreWfStarter {
     pub workflow_options: WorkflowOptions,
     initted_worker: OnceCell<InitializedWorker>,
     runtime_override: Option<Arc<CoreRuntime>>,
-    client_override: Option<Arc<Client>>,
+    client_override: Option<Client>,
     min_local_server_version: Option<String>,
 }
 struct InitializedWorker {
     worker: Arc<dyn CoreWorker>,
-    client: Arc<Client>,
+    client: Client,
 }
 
 impl CoreWfStarter {
@@ -262,8 +262,6 @@ impl CoreWfStarter {
             let clustinfo = s
                 .get_client()
                 .await
-                .connection()
-                .clone()
                 .get_cluster_info(GetClusterInfoRequest::default().into_request())
                 .await;
             let srv_ver = semver::Version::parse(
@@ -303,7 +301,7 @@ impl CoreWfStarter {
             initted_worker: OnceCell::new(),
             workflow_options: Default::default(),
             runtime_override: runtime_override.map(Arc::new),
-            client_override: client_override.map(Arc::new),
+            client_override,
             min_local_server_version: None,
         }
     }
@@ -338,7 +336,7 @@ impl CoreWfStarter {
         self.get_or_init().await.worker.clone()
     }
 
-    pub(crate) async fn get_client(&mut self) -> Arc<Client> {
+    pub(crate) async fn get_client(&mut self) -> Client {
         self.get_or_init().await.client.clone()
     }
 
@@ -461,7 +459,7 @@ impl CoreWfStarter {
                         .namespace(cfg.namespace.clone())
                         .build();
                     let client = Client::new(connection.clone(), client_opts);
-                    (connection, Arc::new(client))
+                    (connection, client)
                 };
                 let worker = init_worker(rt, cfg, connection).expect("Worker inits cleanly");
                 InitializedWorker {
@@ -477,7 +475,7 @@ impl CoreWfStarter {
 pub(crate) struct TestWorker {
     inner: Worker,
     pub core_worker: Arc<dyn CoreWorker>,
-    client: Option<Arc<Client>>,
+    client: Option<Client>,
     pub started_workflows: Arc<Mutex<Vec<WorkflowExecutionInfo>>>,
     /// If set true (default), and a client is available, we will fetch workflow results to
     /// determine when they have all completed.
@@ -642,7 +640,7 @@ impl TestWorker {
 }
 
 pub(crate) struct TestWorkerSubmitterHandle {
-    client: Arc<Client>,
+    client: Client,
     tq: String,
     started_workflows: Arc<Mutex<Vec<WorkflowExecutionInfo>>>,
 }
@@ -682,7 +680,7 @@ impl TestWorkerSubmitterHandle {
 }
 
 pub(crate) enum TestWorkerShutdownCond {
-    GetResults(Vec<WorkflowExecutionInfo>, Arc<Client>),
+    GetResults(Vec<WorkflowExecutionInfo>, Client),
     NoAutoShutdown,
 }
 /// Implements calling the shutdown handle when the expected number of test workflows has completed
@@ -704,7 +702,7 @@ impl TestWorkerCompletionIceptor {
         if let TestWorkerShutdownCond::GetResults(ref mut wfs, ref client) = self.condition {
             let wfs = std::mem::take(wfs);
             let shutdown_h = self.shutdown_handle.clone();
-            let client = (**client).clone();
+            let client = client.clone();
             let stream = stream::iter(
                 wfs.into_iter()
                     .map(move |info| info.bind_untyped(client.clone())),

@@ -757,11 +757,12 @@ impl TemporalServiceClient {
     }
 }
 
-/// Contains an instance of a namespace-bound client for interacting with the Temporal server
+/// Contains an instance of a namespace-bound client for interacting with the Temporal server.
+/// Cheap to clone.
 #[derive(Clone)]
 pub struct Client {
     connection: Connection,
-    options: ClientOptions,
+    options: Arc<ClientOptions>,
 }
 
 impl Client {
@@ -769,7 +770,7 @@ impl Client {
     pub fn new(connection: Connection, options: ClientOptions) -> Self {
         Client {
             connection,
-            options,
+            options: Arc::new(options),
         }
     }
 
@@ -779,8 +780,11 @@ impl Client {
     }
 
     /// Return this client's options mutably.
+    ///
+    /// Note: If this client has been cloned, this will copy-on-write to avoid affecting other
+    /// clones.
     pub fn options_mut(&mut self) -> &mut ClientOptions {
-        &mut self.options
+        Arc::make_mut(&mut self.options)
     }
 
     /// Returns a reference to the underlying connection
